@@ -14,7 +14,12 @@
  * Avalon address = ARM_byte_offset >> 3.
  */
 
+#ifdef CHAMELEON96
+// 0x1FF00000 is inside the video scaler's buffers here; must match a2065_ddr3_mailbox.v
+#define DDR3_FLAT_BASE          0x19F00000UL
+#else
 #define DDR3_FLAT_BASE          0x1FF00000UL
+#endif
 #define DDR3_FLAT_WINDOW_SIZE   0x10000UL
 
 /* ── Boardram (shared 68k + ARM, 32 KB) ──────────────────────────── */

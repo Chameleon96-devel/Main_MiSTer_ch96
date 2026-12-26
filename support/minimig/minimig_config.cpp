@@ -943,7 +943,12 @@ unsigned int minimig_get_extcfg()
 	return (minimig_config.ext_cfg2 << 16) | minimig_config.ext_cfg;
 }
 
+#ifdef CHAMELEON96
+// 512 MB of DDR3 on the Chameleon96: inside the FPGA window, as in the core (rtl/ch96/README.md)
+#define DSND_ADDR 0x19800000
+#else
 #define DSND_ADDR 0x27800000
+#endif
 #define DSND_SLOT 0x40000
 
 static int dsnd_ok = 0;

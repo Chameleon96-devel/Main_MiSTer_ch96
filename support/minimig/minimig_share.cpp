@@ -19,7 +19,12 @@
 #include "../../shmem.h"
 #include "miminig_fs_messages.h"
 
+#ifdef CHAMELEON96
+// 512 MB of DDR3 on the Chameleon96: inside the FPGA window, as in the core (rtl/ch96/README.md)
+#define SHMEM_ADDR      0x19FF4000
+#else
 #define SHMEM_ADDR      0x27FF4000
+#endif
 #define SHMEM_SIZE      0x2000
 static uint8_t *shmem = 0;
 
