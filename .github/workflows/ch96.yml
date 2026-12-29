@@ -1,0 +1,110 @@
+name: ch96
+
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['releases/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ch96-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Chameleon96 Main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      filename: ${{ steps.package.outputs.filename }}
+    env:
+      TOOLCHAIN: gcc-arm-10.2-2020.11-x86_64-arm-none-linux-gnueabihf
+      # Buildroot 2021.05, toolchain-external-arm-arm.hash
+      TOOLCHAIN_SHA256: 102825ae56c9e00142d06f35d2bdd3299edb6060e84a275a25b095e66fd3fc2a
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Cache the Arm compiler archive
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/${{ env.TOOLCHAIN }}.tar.xz
+          key: arm-gnu-${{ env.TOOLCHAIN_SHA256 }}
+
+      - name: Verify and install the distribution toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive="$TOOLCHAIN.tar.xz"
+          if [[ ! -f "$archive" ]]; then
+            curl --fail --location --retry 3 --proto '=https' --output "$archive" \
+              "https://developer.arm.com/-/media/Files/downloads/gnu-a/10.2-2020.11/binrel/$archive"
+          fi
+          echo "$TOOLCHAIN_SHA256  $archive" | sha256sum --check
+          tar -xJf "$archive"
+          echo "$RUNNER_TEMP/$TOOLCHAIN/bin" >> "$GITHUB_PATH"
+
+      - name: Cross-compile Main
+        run: |
+          arm-none-linux-gnueabihf-gcc --version
+          make BOARD=chameleon96
+
+      - name: Check and package the ARM hard-float executable
+        id: package
+        working-directory: bin
+        run: |
+          test -x MiSTer
+          arm-none-linux-gnueabihf-readelf -h MiSTer | tee header.txt
+          grep -Eq 'Class: +ELF32' header.txt
+          grep -Eq 'Type: +EXEC' header.txt
+          grep -Eq 'Machine: +ARM$' header.txt
+          grep -F 'hard-float ABI' header.txt
+          filename="MiSTer_$(date -u +%Y%m%d)"
+          install -m 755 MiSTer "$filename"
+          sha256sum "$filename" | tee "$filename.sha256" >> "$GITHUB_STEP_SUMMARY"
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+
+      - name: Upload MiSTer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ steps.package.outputs.filename }}
+          path: |
+            bin/${{ steps.package.outputs.filename }}
+            bin/${{ steps.package.outputs.filename }}.sha256
+          if-no-files-found: error
+
+  publish:
+    name: Publish MiSTer to releases
+    if: github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ needs.build.outputs.filename }}
+          path: bin
+
+      - name: Verify and publish the dated binary
+        env:
+          FILENAME: ${{ needs.build.outputs.filename }}
+        run: |
+          [[ "$FILENAME" =~ ^MiSTer_[0-9]{8}$ ]]
+          (cd bin && sha256sum --check "$FILENAME.sha256")
+          install -Dm755 "bin/$FILENAME" "releases/$FILENAME"
+          git add -- "releases/$FILENAME"
+          if git diff --cached --quiet; then
+            echo "releases/$FILENAME is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Release ${FILENAME#MiSTer_}."
+          git push origin HEAD:refs/heads/master
